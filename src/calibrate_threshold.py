@@ -55,7 +55,12 @@ def score_split(videos, model, class_to_idx, device, args):
         is_fake = int(video["label"] == "fake")
         scores.append(score)
         labels.append(is_fake)
-        rows.append({"path": video["path"], "label": video["label"], "score": score})
+        rows.append({
+            "path": video["path"],
+            "label": video["label"],
+            "score": score,
+            "own": bool(video.get("own")),
+        })
         print(
             f"  [{index}/{len(videos)}] {video['label']:4s} "
             f"score={score:.3f}  {Path(video['path']).name}"
@@ -133,6 +138,20 @@ def main():
         print_metrics("TEST (held out - report these numbers):", test)
         result["test"] = test
         result["test_videos"] = test_rows
+
+        # Separate results for your own (e.g. Magic Hour) test videos
+        own_rows = [row for row in test_rows if row["own"]]
+        if own_rows:
+            own_test = video_metrics(
+                [row["score"] for row in own_rows],
+                [int(row["label"] == "fake") for row in own_rows],
+                best["threshold"],
+            )
+            print_metrics(
+                f"TEST - your own videos only ({len(own_rows)} videos):",
+                own_test,
+            )
+            result["test_own_videos"] = own_test
 
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)

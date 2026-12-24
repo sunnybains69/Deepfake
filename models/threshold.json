@@ -1,0 +1,31 @@
+{
+  "model_path": "models/best_model_faces.pth",
+  "model_sha256": "40483bc68af3ae223d903a096a2d9bbf2c33804dd7c733413dc5c365e9007a6d",
+  "aggregation": "topk",
+  "top_fraction": 0.25,
+  "sample_every": 15,
+  "max_frames": 60,
+  "threshold": 0.6477694128240857,
+  "validation": {
+    "threshold": 0.6477694128240857,
+    "balanced_accuracy": 0.8888888888888888,
+    "accuracy": 0.8888888888888888,
+    "fake_recall": 0.8888888888888888,
+    "real_recall": 0.8888888888888888,
+    "true_fake": 8,
+    "missed_fake": 1,
+    "true_real": 8,
+    "false_alarm": 1
+  },
+  "test": {
+    "threshold": 0.6477694128240857,
+    "balanced_accuracy": 0.8888888888888888,
+    "accuracy": 0.8888888888888888,
+    "fake_recall": 1.0,
+    "real_recall": 0.7777777777777778,
+    "true_fake": 9,
+    "missed_fake": 0,
+    "true_real": 7,
+    "false_alarm": 2
+  }
+}

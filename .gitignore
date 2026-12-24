@@ -1,0 +1,34 @@
+﻿# Python environment
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Datasets and personal media
+data/
+debug_faces/
+test_videos/
+*.mp4
+*.avi
+*.mov
+*.mkv
+
+# Third-party baseline resources
+baselines/
+
+# Model files
+models/*.pth
+!models/best_model_faces.pth
+
+# Credentials and secrets
+.env
+.env.*
+.streamlit/secrets.toml
+*.pem
+*.key
+
+# Archives and temporary files
+*.zip
+*.tmp
+.DS_Store
+Thumbs.db

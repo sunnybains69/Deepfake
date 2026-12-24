@@ -14,7 +14,9 @@ This script:
     same crop_face() function that the app uses at inference,
   * writes data/<split>/<fake|real>/*.png for train.py,
   * writes split_manifest.json listing which videos went where
-    (used by calibrate_threshold.py and for your dissertation).
+    (used by calibrate_threshold.py and for your dissertation),
+  * optionally adds YOUR OWN videos (--own-dir) to the split you
+    choose for them (see find_own_videos below).
 
 Example (FaceForensics++ layout):
 
@@ -23,6 +25,10 @@ Example (FaceForensics++ layout):
         --fake-dir FF++/manipulated_sequences/Deepfakes/c23/videos \
         --fake-dir FF++/manipulated_sequences/FaceSwap/c23/videos \
         --output-dir data_by_video
+
+Adding your own videos (after running standardise_videos.py):
+
+        --own-dir C:\\deepfake_data\\own_videos
 """
 
 import argparse
@@ -86,8 +92,15 @@ def identity_ids(video: dict) -> list[str]:
 
     For other datasets, any file name without the NNN or NNN_MMM
     pattern is treated as its own identity.
+
+    Your own videos: a real video and its fake share a file name
+    (e.g. session01.mp4 in both real/ and fake/), so they share an
+    identity and must be in the same split.
     """
     stem = Path(video["path"]).stem
+
+    if video.get("own"):
+        return [f"own:{stem.lower()}"]
     match = re.fullmatch(r"(\d+)(?:_(\d+))?", stem)
 
     if match:
@@ -179,7 +192,7 @@ def check_no_leakage(split_videos: dict[str, list[dict]], by_identity: bool) -> 
     for split, videos in split_videos.items():
         for video in videos:
             keys = [video["path"]]
-            if by_identity:
+            if by_identity or video.get("own"):
                 keys += [f"id:{i}" for i in identity_ids(video)]
 
             for key in keys:
@@ -189,6 +202,66 @@ def check_no_leakage(split_videos: dict[str, list[dict]], by_identity: bool) -> 
                         f"{seen[key]} and {split}."
                     )
                 seen[key] = split
+
+
+def find_own_videos(own_dir: str, frames_per_video: int) -> list[dict]:
+    """
+    Load your own videos. YOU choose the split by the folder:
+
+        own_videos/train/real/session01.mp4   <- real recording
+        own_videos/train/fake/session01.mp4   <- its face-swapped copy
+        own_videos/val/real/session02.mp4
+        own_videos/val/fake/session02.mp4
+        own_videos/test/real/session03.mp4
+        own_videos/test/fake/session03.mp4
+
+    A real video and its fake must have the SAME file name and be in
+    the SAME split; the leakage check enforces this.
+    """
+    root = Path(own_dir)
+
+    if not root.exists():
+        raise FileNotFoundError(f"Folder not found: {root}")
+
+    videos = []
+
+    for split in SPLITS:
+        for label in ("real", "fake"):
+            folder = root / split / label
+            if not folder.exists():
+                continue
+
+            for path in sorted(folder.iterdir()):
+                if path.is_file() and path.suffix.lower() in VIDEO_EXTENSIONS:
+                    videos.append({
+                        "path": str(path),
+                        "label": label,
+                        "source": "own",
+                        "split": split,
+                        "own": True,
+                        "frames_per_video": frames_per_video,
+                    })
+
+    if not videos:
+        raise SystemExit(
+            f"No videos found under {root}. Expected sub-folders like "
+            f"{root / 'train' / 'real'}."
+        )
+
+    # Warn about recordings without a matching real/fake partner
+    by_stem = defaultdict(set)
+    for video in videos:
+        by_stem[(video["split"], Path(video["path"]).stem.lower())].add(video["label"])
+
+    for (split, stem), labels in sorted(by_stem.items()):
+        if labels != {"real", "fake"}:
+            missing = ({"real", "fake"} - labels).pop()
+            print(
+                f"  ! Warning: own video '{stem}' in {split} has no "
+                f"{missing} partner with the same file name."
+            )
+
+    return videos
 
 
 # --------------------------------------------------
@@ -225,7 +298,9 @@ def extract_faces(
         return 0, 0
 
     frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
-    wanted = set(frame_indices(frame_count, frames_per_video))
+    wanted = set(frame_indices(
+        frame_count, video.get("frames_per_video", frames_per_video)
+    ))
 
     destination = output_dir / video["split"] / video["label"]
     destination.mkdir(parents=True, exist_ok=True)
@@ -286,6 +361,16 @@ def main():
     parser.add_argument("--test-fraction", type=float, default=0.15)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument(
+        "--own-dir",
+        help="Folder of your own videos, organised as "
+             "<split>/<real|fake>/<name>.mp4 (see find_own_videos).",
+    )
+    parser.add_argument(
+        "--own-frames-per-video", type=int, default=60,
+        help="Frames taken from each of your own videos. Higher than "
+             "the default so a few videos still have an effect.",
+    )
+    parser.add_argument(
         "--split-by", choices=["identity", "video"], default="identity",
         help="identity (recommended): a person never appears in two "
              "splits. video: only whole videos are kept together.",
@@ -314,6 +399,13 @@ def main():
     split_videos = split_groups(
         groups, args.val_fraction, args.test_fraction, args.seed,
     )
+
+    own_videos = []
+    if args.own_dir:
+        own_videos = find_own_videos(args.own_dir, args.own_frames_per_video)
+        for video in own_videos:
+            split_videos[video["split"]].append(video)
+
     check_no_leakage(split_videos, by_identity=by_identity)
 
     print(f"Found {len(videos)} videos in {len(groups)} groups.")
@@ -326,6 +418,16 @@ def main():
             "If your file names are not FaceForensics++ style, "
             "try --split-by video."
         )
+
+    if own_videos:
+        print(f"Plus {len(own_videos)} of your own videos:")
+        for split in SPLITS:
+            own_labels = [v["label"] for v in own_videos if v["split"] == split]
+            print(
+                f"  {split:5s}: real={own_labels.count('real')}, "
+                f"fake={own_labels.count('fake')}"
+            )
+        print("Totals per split (including your own videos):")
 
     for split in SPLITS:
         labels = [video["label"] for video in split_videos[split]]
@@ -353,6 +455,8 @@ def main():
     manifest = {
         "split_by": args.split_by,
         "frames_per_video": args.frames_per_video,
+        "own_dir": args.own_dir,
+        "own_frames_per_video": args.own_frames_per_video if args.own_dir else None,
         "seed": args.seed,
         "videos": [v for split in SPLITS for v in split_videos[split]],
     }
